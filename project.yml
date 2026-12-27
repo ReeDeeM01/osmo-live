@@ -1,0 +1,35 @@
+name: OsmoLive
+options:
+  bundleIdPrefix: local.osmolive
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  OsmoLive:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Core
+      - path: Vendor/udt4
+        compilerFlags: ["-w"]
+        excludes: ["LICENSE.txt"]
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Osmo Live
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: Necesar pentru a primi imaginea de la camera Osmo prin Wi-Fi.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.osmolive.app
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: App/Bridging.h
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Core", "$(SRCROOT)/Vendor/udt4"]
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "OSX=1"]
+        OTHER_CFLAGS: ["-fno-strict-aliasing"]
