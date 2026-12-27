@@ -19,6 +19,9 @@ targets:
         CFBundleDisplayName: Osmo Live
         UILaunchScreen: {}
         NSLocalNetworkUsageDescription: Necesar pentru a primi imaginea de la camera Osmo prin Wi-Fi.
+        NSPhotoLibraryAddUsageDescription: Pentru a salva clipurile proxy în Poze.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

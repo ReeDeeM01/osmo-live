@@ -6,11 +6,16 @@ xcodegen generate
 F="-DOSX -O2 -std=c++17 -fno-strict-aliasing -w -IVendor/udt4 -ICore"
 clang++ $F ci/fake_camera.cpp Vendor/udt4/*.cpp -o fake_camera & P1=$!
 clang++ $F ci/core_test.cpp Core/osmo_core.cpp Vendor/udt4/*.cpp -o core_test & P2=$!
-wait $P1; wait $P2
+clang++ -O2 -std=c++17 -Wall -ICore ci/control_test.cpp Core/osmo_control.cpp -o control_test & P3=$!
+wait $P1; wait $P2; wait $P3
 ./fake_camera 29000 ci/test.h264 4 > fake.log 2>&1 & CAM=$!
-trap 'kill $CAM 2>/dev/null || true' EXIT
+python3 -u ci/fake_handle.py 25678 > handle.log 2>&1 & H1=$!
+python3 -u ci/fake_handle.py 25679 -820 > handle_vertical.log 2>&1 & H2=$!
+python3 -u ci/fake_handle.py 25680 > handle_test.log 2>&1 & H3=$!
+trap 'kill $CAM $H1 $H2 $H3 2>/dev/null || true' EXIT
 sleep 1
 ./core_test 127.0.0.1 29000 6
+./control_test 25680
 
 xcodebuild -project OsmoLive.xcodeproj -scheme OsmoLive -configuration Debug \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
@@ -27,8 +32,22 @@ shot() {
   sleep "$wait"
   xcrun simctl io "$ID" screenshot "shots/$name.png"
 }
-shot wide 12 -host 127.0.0.1 -port 29000
-shot vertical 8 -host 127.0.0.1 -port 29000 -vertical YES
-shot rotated 8 -host 127.0.0.1 -port 29000 -turns 1
-shot nowifi 4 -host 10.99.99.3
-cat fake.log
+NET="-host 127.0.0.1 -port 29000 -ctlhost 127.0.0.1 -ctlport"
+xcrun simctl privacy "$ID" grant photos-add local.osmolive.app || true
+shot 1_main 12 $NET 25678
+shot 2_wide 7 $NET 25678 -vertical NO -zone Fără -histogram YES
+shot 3_osmo_vertical 7 $NET 25679 -zone TikTok -panel shutter
+shot 4_falsecolor 7 $NET 25678 -falseColor YES -histogram YES -panel view
+shot 5_lut_zebra 7 $NET 25678 -lut Alb-negru -zebra 70 -panel format
+shot 6_gimbal 7 $NET 25678 -panel gimbal
+shot 7_nowifi 4 -host 10.99.99.3 -ctlhost 10.99.99.2
+echo "== self test"
+xcrun simctl launch --terminate-running-process --console-pty "$ID" local.osmolive.app $NET 25678 -selftest YES > selftest.log 2>&1 & ST=$!
+sleep 24
+xcrun simctl io "$ID" screenshot shots/8_selftest.png
+xcrun simctl terminate "$ID" local.osmolive.app || true
+wait $ST || true
+grep SELFTEST selftest.log || { echo "self test did not finish"; tail -30 selftest.log; }
+echo "== commands received"; cat handle.log
+grep -q "SELFTEST iso=5 shutter=50 wb=6/56 fmt=4K 25 rec=false" selftest.log
+grep -q "cmd 02 01 -> 00" handle.log && grep -q "cmd 02 00 -> 00" handle.log

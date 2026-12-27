@@ -7,3 +7,4 @@ fake_camera
 core_test
 shots/
 *.log
+control_test

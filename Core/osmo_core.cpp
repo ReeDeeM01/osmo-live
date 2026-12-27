@@ -9,15 +9,7 @@
 #include <thread>
 #include <vector>
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <ifaddrs.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#endif
+#include "net_util.h"
 
 using Clock = std::chrono::steady_clock;
 using Bytes = std::vector<uint8_t>;
@@ -90,31 +82,6 @@ private:
     bool synced_ = false, key_ = false;
 };
 
-// Finds this device's address in the camera's /24, so the socket is bound to
-// Wi-Fi even when cellular or a VPN owns the default route.
-bool local_address(in_addr camera, in_addr *out) {
-#ifdef _WIN32
-    (void)camera;
-    out->s_addr = htonl(INADDR_ANY);  // Windows build is only used for tests
-    return true;
-#else
-    ifaddrs *list = nullptr;
-    if (getifaddrs(&list) != 0) return false;
-    bool found = false;
-    const uint32_t mask = htonl(0xFFFFFF00u);
-    for (ifaddrs *i = list; i && !found; i = i->ifa_next) {
-        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
-        in_addr a = ((sockaddr_in *)i->ifa_addr)->sin_addr;
-        if ((a.s_addr & mask) == (camera.s_addr & mask)) {
-            *out = a;
-            found = true;
-        }
-    }
-    freeifaddrs(list);
-    return found;
-#endif
-}
-
 }  // namespace
 
 struct osmo_client {
@@ -146,7 +113,7 @@ struct osmo_client {
             status(OSMO_LOST, "bad camera address " + ip);
             return;
         }
-        if (!local_address(remote.sin_addr, &local.sin_addr)) {
+        if (!osmo_local_address(remote.sin_addr, &local.sin_addr)) {
             status(OSMO_NO_WIFI);
             return;
         }
