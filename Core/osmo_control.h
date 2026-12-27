@@ -35,6 +35,11 @@ int osmo_ctl_send(osmo_ctl *, int dst, int cmdset, int cmd, const uint8_t *data,
 void osmo_ctl_speed(osmo_ctl *, int yaw, int pitch);
 void osmo_ctl_center(osmo_ctl *);
 
+// How the gimbal follows the handle: speed 0-100, deadband 0-90 degrees,
+// acceleration 0-30, the same on yaw and pitch. profile < 0 keeps the current one.
+// Returns the sequence number or -1. The values in use come back in push 04/24.
+int osmo_ctl_follow(osmo_ctl *, int profile, int speed, int deadband, int accel);
+
 // Moves from the current position to a target (0.1 degree, telemetry frame) in
 // the given time, following the curve. duration <= 0: as fast as allowed.
 // Returns a move id, or -1 without fresh attitude telemetry.

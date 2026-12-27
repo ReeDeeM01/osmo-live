@@ -234,6 +234,7 @@ final class LiveStream: ObservableObject {
 
     let renderer = VideoRenderer()
     let histogram = HistogramData()
+    var onPicture: (CVPixelBuffer) -> Void = { _ in }   // set before start; runs on the decoder's thread
     private let queue = DispatchQueue(label: "osmo.video")  // start/stop never overlap
     private var client: OpaquePointer?                       // only used on `queue`
     private var retained: Unmanaged<FrameSink>?              // only used on `queue`
@@ -251,12 +252,14 @@ final class LiveStream: ObservableObject {
         let id = session
         let latest = LatestPicture()
         drawn = 0
+        let watch = onPicture
         let sink = FrameSink(onStatus: { [weak self] state, detail in
             DispatchQueue.main.async {
                 guard let self, self.session == id, self.running else { return }
                 self.update(state, detail)
             }
         }, onPicture: { [weak self] picture in
+            watch(picture)
             guard latest.put(picture) else { return }
             DispatchQueue.main.async {
                 guard let newest = latest.take(), let self, self.running else { return }

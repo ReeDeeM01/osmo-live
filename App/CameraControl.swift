@@ -71,6 +71,31 @@ struct Preset: Codable, Identifiable, Equatable {
     var color: UInt8?                // missing in presets saved by older versions
 }
 
+/// How the gimbal follows the handle, in the units used by DJI.
+struct Follow: Codable, Equatable {
+    var speed: Int        // 0-100, how fast it catches up with the handle
+    var deadband: Int     // 0-90 degrees, handle movement that is ignored
+    var accel: Int        // 0-30, how suddenly it starts and stops
+
+    static let slow = Follow(speed: 20, deadband: 3, accel: 5)
+    static let medium = Follow(speed: 50, deadband: 2, accel: 15)
+    static let fast = Follow(speed: 100, deadband: 0, accel: 30)
+
+    /// Reads push 04/24, a list of id, size, value. nil unless both axes are there.
+    static func parse(_ d: [UInt8]) -> (yaw: Follow, pitch: Follow)? {
+        var v: [UInt8: Int] = [:]
+        var i = 0
+        while i + 2 <= d.count {
+            let n = Int(d[i + 1])
+            guard n > 0, i + 2 + n <= d.count else { break }
+            v[d[i]] = n == 1 ? Int(d[i + 2]) : Int(d[i + 2]) | Int(d[i + 3]) << 8
+            i += 2 + n
+        }
+        guard let ys = v[2], let ps = v[3], let yd = v[4], let pd = v[5], let ya = v[14], let pa = v[15] else { return nil }
+        return (Follow(speed: ys, deadband: yd, accel: ya), Follow(speed: ps, deadband: pd, accel: pa))
+    }
+}
+
 private final class ControlBox {
     let status: (Int, String) -> Void
     let packet: (Int, Int, Int, Bool, Int, [UInt8]) -> Void
@@ -100,6 +125,8 @@ final class CameraControl: ObservableObject {
     @Published private(set) var moving = false
     @Published private(set) var pointA: CGPoint?    // x = yaw, y = pitch, 0.1 degree
     @Published private(set) var pointB: CGPoint?
+    @Published private(set) var follow: Follow?     // yaw, as reported by the gimbal
+    @Published private(set) var followBusy = false
     @Published var notice = ""
     @Published var presets: [Preset] = [] { didSet { savePresets() } }
     @Published var auto180 = UserDefaults.standard.object(forKey: "auto180") as? Bool ?? true {
@@ -118,6 +145,10 @@ final class CameraControl: ObservableObject {
     private var position: CGPoint?
     private var stopMove = false
     private var failures = 0
+    private var followPitch: Follow?
+    private var followCount = 0                     // reports received
+    private var followWanted: Follow? = UserDefaults.standard.data(forKey: "follow")
+        .flatMap { try? JSONDecoder().decode(Follow.self, from: $0) }
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "presets"),
@@ -161,7 +192,7 @@ final class CameraControl: ObservableObject {
                 .status(Int(state), detail.map { String(cString: $0) } ?? "")
         }, { ctx, src, set, cmd, reply, seq, data, len in
             // Only what the app uses is passed on.
-            let push = (src == 1 && set == 2 && cmd == 0x80) || (src == 4 && set == 4 && cmd == 5)
+            let push = (src == 1 && set == 2 && cmd == 0x80) || (src == 4 && set == 4 && (cmd == 5 || cmd == 0x24))
                 || (src == 9 && set == 5 && cmd == 6)
             guard push || reply != 0 else { return }
             Unmanaged<ControlBox>.fromOpaque(ctx!).takeUnretainedValue()
@@ -194,6 +225,8 @@ final class CameraControl: ObservableObject {
         battery = nil
         cardState = nil
         position = nil
+        follow = nil
+        followPitch = nil
         poller?.cancel()
         poller = nil
         let p = pending, m = moveWait
@@ -206,6 +239,7 @@ final class CameraControl: ObservableObject {
     private func status(_ state: Int, _ detail: String) {
         if state == Int(OSMO_CTL_ONLINE) {
             online = true
+            if let f = followWanted { applyFollow(f) }   // the gimbal may forget it when switched off
             poller = Task { [weak self] in
                 while !Task.isCancelled {
                     guard let self else { return }
@@ -240,6 +274,11 @@ final class CameraControl: ObservableObject {
                 recording = rec
                 onRecording(rec)
             }
+        } else if src == 4, cmd == 0x24 {
+            guard let f = Follow.parse(d) else { return }
+            followCount += 1
+            followPitch = f.pitch
+            assign(\.follow, f.yaw)
         } else if src == 4, d.count >= 6 {
             position = CGPoint(x: i16(4), y: i16(0))
             let roll = i16(2)
@@ -253,7 +292,10 @@ final class CameraControl: ObservableObject {
 
     private func ask(_ cmd: Int, _ data: [UInt8] = []) async -> [UInt8]? {
         guard let ctl else { return nil }
-        let seq = Int(osmo_ctl_send(ctl, 1, 2, Int32(cmd), data, data.count))
+        return await reply(to: Int(osmo_ctl_send(ctl, 1, 2, Int32(cmd), data, data.count)))
+    }
+
+    private func reply(to seq: Int) async -> [UInt8]? {
         guard seq >= 0 else { return nil }
         return await withCheckedContinuation { c in
             pending[seq] = c
@@ -462,6 +504,37 @@ final class CameraControl: ObservableObject {
         osmo_ctl_center(ctl)
     }
 
+    func setFollow(_ f: Follow) {
+        followWanted = f
+        if let d = try? JSONEncoder().encode(f) { UserDefaults.standard.set(d, forKey: "follow") }
+        guard online else { notice = "Follow: se aplică la conectare"; return }
+        applyFollow(f)
+    }
+
+    /// Sends the values and waits until the gimbal itself reports them. If it keeps
+    /// the old ones, tries once more on profile 0, as the fixed profiles may be read-only.
+    private func applyFollow(_ f: Follow) {
+        followBusy = true
+        perform { [self] in
+            defer { followBusy = false }
+            guard followWanted == f else { return }       // a newer choice is waiting
+            var refused: UInt8?
+            for profile in [-1, 0] {
+                guard let ctl else { return }
+                let r = await reply(to: Int(osmo_ctl_follow(ctl, Int32(profile), Int32(f.speed), Int32(f.deadband), Int32(f.accel))))
+                refused = r?.first.flatMap { $0 == 0 ? nil : $0 }
+                let seen = followCount
+                for _ in 0..<20 {
+                    await pause(0.2)
+                    if followCount > seen, follow == f, followPitch == f { return }
+                    guard online, followWanted == f else { return }
+                }
+            }
+            notice = refused.map { "Follow: refuzat de gimbal (cod \(String($0, radix: 16)))" }
+                ?? "Follow: gimbalul nu a preluat valorile"
+        }
+    }
+
     func savePoint(first: Bool) {
         guard let position else { notice = "Nu primesc poziția gimbalului"; return }
         if first { pointA = position } else { pointB = position }
@@ -513,14 +586,15 @@ final class CameraControl: ObservableObject {
 #if DEBUG
 extension CameraControl {
     /// Simulator only (-selftest YES): drives the real code against ci/fake_handle.py.
-    func selfTest(_ proxy: @escaping (Bool) -> Void) async {
+    func selfTest(_ tracker: FaceTracker, _ proxy: @escaping (Bool) -> Void) async {
         func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
         while !known { await wait(0.2) }
         setISO(5)
         setWhiteBalance(6, kelvin: 56)
         setFormat(0x10, 2)
         setColor(23)
-        await wait(3)
+        setFollow(.slow)
+        await wait(4)
         savePreset("KAN interior", lut: "")
         setISO(3)
         setWhiteBalance(0)
@@ -536,7 +610,20 @@ extension CameraControl {
         runMove(seconds: 3, smooth: true, record: true)
         while moving { await wait(0.2) }
         proxy(false)
-        print("SELFTEST iso=\(settings.iso) shutter=\(settings.shutter) wb=\(settings.wb)/\(settings.kelvin) fmt=\(settings.formatLabel) color=\(settings.color) rec=\(recording) A=\(String(describing: pointA)) B=\(String(describing: pointB)) notice=\(notice)")
+        // A made-up face that stays in one place in the room: the picture moves with the gimbal.
+        let from = position ?? .zero
+        let face = CGPoint(x: from.x + 80, y: from.y + 60)
+        tracker.set(true)
+        for _ in 0..<100 {
+            let p = position ?? .zero
+            let c = CGPoint(x: 0.5 + (face.x - p.x) / 840, y: (tracker.high ? 0.38 : 0.5) - (face.y - p.y) / 530)
+            tracker.update([CGRect(x: c.x - 0.05, y: c.y - 0.08, width: 0.1, height: 0.16)], [], nil)
+            await wait(0.08)
+        }
+        let left = CGPoint(x: face.x - (position?.x ?? 999), y: face.y - (position?.y ?? 999))
+        tracker.set(false)
+        print("SELFTRACK \(abs(left.x) < 25 && abs(left.y) < 25 ? "ok" : "FAIL") left=\(left)")
+        print("SELFTEST iso=\(settings.iso) shutter=\(settings.shutter) wb=\(settings.wb)/\(settings.kelvin) fmt=\(settings.formatLabel) color=\(settings.color) rec=\(recording) follow=\(follow.map { "\($0.speed)/\($0.deadband)/\($0.accel)" } ?? "-") A=\(String(describing: pointA)) B=\(String(describing: pointB)) notice=\(notice)")
     }
 }
 #endif

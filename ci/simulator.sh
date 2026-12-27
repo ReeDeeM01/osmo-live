@@ -38,21 +38,27 @@ xcrun simctl privacy "$ID" revoke photos-add local.osmolive.app || true
 xcrun simctl privacy "$ID" revoke photos local.osmolive.app || true
 shot 1_main 12 $NET 25678
 shot 2_wide 7 $NET 25678 -vertical NO -zone Fără -histogram YES
-shot 3_osmo_vertical 7 $NET 25679 -zone TikTok -panel shutter
-shot 4_falsecolor 7 $NET 25678 -falseColor YES -histogram YES -panel view
+shot 3_osmo_vertical 7 $NET 25679 -zone TikTok -panel exposure -tab shutter
+shot 4_falsecolor 7 $NET 25678 -falseColor YES -histogram YES -panel monitor
 shot 5_lut_zebra 7 $NET 25678 -lut Alb-negru -zebra 70 -panel format
-shot 6_gimbal 7 $NET 25678 -panel gimbal
+shot 6_joystick 7 $NET 25678 -panel gimbal -tab stick
+shot 6_follow 7 $NET 25678 -panel gimbal -tab follow
+shot 6_path 7 $NET 25678 -panel gimbal -tab path
+shot 6_color 7 $NET 25678 -panel color -tab wb
+shot 6_track 7 $NET 25678 -panel gimbal -tab track
+shot 6_presets 7 $NET 25678 -panel presets
 shot 7_nowifi 4 -host 10.99.99.3 -ctlhost 10.99.99.2
 echo "== self test"
 xcrun simctl launch --terminate-running-process --console-pty "$ID" local.osmolive.app $NET 25678 -selftest YES > selftest.log 2>&1 & ST=$!
-sleep 38
+sleep 54
 xcrun simctl io "$ID" screenshot shots/8_selftest.png
 xcrun simctl terminate "$ID" local.osmolive.app || true
 wait $ST || true
-grep -E "SELFTEST|SELFVIDEO" selftest.log || { echo "self test did not finish"; tail -30 selftest.log; }
+grep -E "SELFTEST|SELFVIDEO|SELFTRACK" selftest.log || { echo "self test did not finish"; tail -30 selftest.log; }
 DOCS=$(xcrun simctl get_app_container "$ID" local.osmolive.app data)/Documents
 ls -l "$DOCS" | tee -a selftest.log
 for f in "$DOCS"/proxy_*.mp4; do [ -f "$f" ] && cp "$f" shots/proxy.mp4; done
 echo "== commands received"; grep -vE "^cmd (11|19|1f|2b|29|2d|2f|69|43) " handle.log
-grep -q "SELFTEST iso=5 shutter=50 wb=6/56 fmt=4K 25 color=23 rec=false" selftest.log
+grep -q "SELFTEST iso=5 shutter=50 wb=6/56 fmt=4K 25 color=23 rec=false follow=20/3/5" selftest.log
+grep -q "SELFTRACK ok" selftest.log
 grep -q "cmd 02 01 -> 00" handle.log && grep -q "cmd 02 00 -> 00" handle.log

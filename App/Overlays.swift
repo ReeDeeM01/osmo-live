@@ -63,20 +63,6 @@ struct HistogramView: View {
         }
         .frame(width: 110, height: 46)
         .padding(4)
-        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
-    }
-}
-
-struct Chip: View {
-    let text: String
-    var on = false
-    var action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Text(text).font(.subheadline.weight(.medium)).monospacedDigit()
-                .padding(.horizontal, 13).frame(height: 38)
-                .background(on ? Color.blue : Color.white.opacity(0.16), in: Capsule())
-                .foregroundColor(.white)
-        }
+        .glass(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

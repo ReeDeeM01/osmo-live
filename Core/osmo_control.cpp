@@ -335,6 +335,17 @@ void osmo_ctl_center(osmo_ctl *c) {
     c->transmit(kGimbal, 4, 0x0A, d, sizeof d, false);
 }
 
+int osmo_ctl_follow(osmo_ctl *c, int profile, int speed, int deadband, int accel) {
+    if (!c || profile > 4 || speed < 0 || speed > 100 || deadband < 0 || deadband > 90 || accel < 0 || accel > 30)
+        return -1;
+    std::vector<uint8_t> d;  // id, size, value
+    if (profile >= 0) d = {0x00, 1, (uint8_t)profile};
+    const int v[6][2] = {{0x02, speed}, {0x03, speed}, {0x04, deadband}, {0x05, deadband}, {0x0E, accel}, {0x0F, accel}};
+    for (auto &p : v) d.insert(d.end(), {(uint8_t)p[0], 2, (uint8_t)p[1], 0});
+    std::lock_guard<std::mutex> g(c->m);
+    return c->transmit(kGimbal, 4, 0x0F, d.data(), d.size(), true);
+}
+
 int osmo_ctl_move(osmo_ctl *c, int yaw, int pitch, double seconds, int curve) {
     if (!c) return -1;
     std::lock_guard<std::mutex> g(c->m);
