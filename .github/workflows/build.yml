@@ -1,6 +1,5 @@
 name: build
 on:
-  push:
   workflow_dispatch:
     inputs:
       runner:
@@ -10,56 +9,19 @@ permissions:
   contents: read
 jobs:
   ipa:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen generate
-      - name: Build unsigned IPA
-        run: |
-          set -o pipefail
-          xcodebuild -project OsmoLive.xcodeproj -scheme OsmoLive -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build | tee xcodebuild.log | grep -E "error:|warning:.*App/|BUILD" || { tail -60 xcodebuild.log; exit 1; }
-          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/OsmoLive.app Payload/
-          zip -qry OsmoLive.ipa Payload
+      - run: bash ci/build_ipa.sh
       - uses: actions/upload-artifact@v4
         with: { name: OsmoLive-ipa, path: OsmoLive.ipa, if-no-files-found: error }
-
-  # Runs the real app in the simulator against a fake camera.
   simulator:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen generate
-      - name: Fake camera and core test
-        run: |
-          F="-DOSX -O2 -std=c++17 -fno-strict-aliasing -w -IVendor/udt4 -ICore"
-          clang++ $F ci/fake_camera.cpp Vendor/udt4/*.cpp -o fake_camera &
-          clang++ $F ci/core_test.cpp Core/osmo_core.cpp Vendor/udt4/*.cpp -o core_test &
-          wait
-          nohup ./fake_camera 29000 ci/test.h264 4 > fake.log 2>&1 &
-          sleep 1
-          ./core_test 127.0.0.1 29000 6
-      - name: Run the app in the simulator
-        run: |
-          set -o pipefail
-          xcodebuild -project OsmoLive.xcodeproj -scheme OsmoLive -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build > xcodebuild.log || { grep -E "error:" xcodebuild.log; tail -40 xcodebuild.log; exit 1; }
-          pgrep fake_camera || (nohup ./fake_camera 29000 ci/test.h264 4 > fake.log 2>&1 &)
-          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name'] and 'Pro' in x['name']][-1])")
-          xcrun simctl bootstatus "$ID" -b
-          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/OsmoLive.app
-          mkdir shots
-          shot() { n=$1; shift; xcrun simctl launch --terminate-running-process "$ID" local.osmolive.app -host 127.0.0.1 -port 29000 "$@"; sleep 9; xcrun simctl io "$ID" screenshot "shots/$n.png"; }
-          shot wide
-          shot vertical -vertical YES
-          shot rotated -turns 1
-          xcrun simctl launch --terminate-running-process "$ID" local.osmolive.app -host 10.99.99.3; sleep 4
-          xcrun simctl io "$ID" screenshot shots/nowifi.png
-          cat fake.log
+      - run: bash ci/simulator.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: shots }

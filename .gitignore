@@ -3,3 +3,7 @@ Payload/
 *.ipa
 *.xcodeproj/
 Generated/
+fake_camera
+core_test
+shots/
+*.log

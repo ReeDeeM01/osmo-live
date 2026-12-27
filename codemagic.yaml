@@ -1,0 +1,17 @@
+# Started by hand from the Codemagic page (no automatic triggers).
+workflows:
+  osmo-live:
+    name: Osmo Live (IPA + simulator test)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build unsigned IPA
+        script: bash ci/build_ipa.sh
+      - name: Simulator test
+        script: bash ci/simulator.sh
+    artifacts:
+      - OsmoLive.ipa
+      - shots/*.png
+      - "*.log"
