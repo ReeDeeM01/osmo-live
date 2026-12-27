@@ -24,7 +24,7 @@ def build(src, dst, cs, ci, d, seq=0, flags=0):
 
 roll = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 st = {k: bytearray.fromhex(v) for k, v in {0x11: "00", 0x19: "0a05010000", 0x1f: "0100", 0x23: "00", 0x29: "01f48100",
-      0x2b: "00", 0x2d: "0039", 0x2f: "10", 0x69: "00"}.items()}
+      0x2b: "00", 0x2d: "0039", 0x2f: "10", 0x69: "00", 0x43: "00"}.items()}
 rec_since = 0.0
 g = {"yaw": 0.0, "pitch": 0.0, "vy": 0.0, "vp": 0.0, "ty": 0.0, "tp": 0.0}
 

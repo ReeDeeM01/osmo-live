@@ -12,6 +12,9 @@ enum Codes {
     static let iso = list([(3, "100"), (4, "200"), (5, "400"), (6, "800"), (7, "1600"), (8, "3200")])
     static let shutters = [25, 30, 50, 60, 100, 120, 200, 240, 400, 500, 1000, 2000]
     static let wb = list([(0, "Auto"), (1, "Soare"), (2, "Nori"), (4, "Bec"), (5, "Neon")])
+    /// Found by trying every value on an X3; 23 is flat and desaturated (looks like
+    /// D-Log), 6 has a brighter, softer curve (looks like D-Cinelike).
+    static let colors = list([(0, "Normal"), (23, "Plat"), (6, "Soft")])
     static let kelvin = [28, 32, 36, 40, 44, 48, 52, 56, 60, 65]
     static let resolutions = [CodeLabel(code: 0x10, label: "4K", fps: [1, 2, 3]),
                               CodeLabel(code: 0x0A, label: "1080p", fps: [1, 2, 3, 4, 5, 6, 7]),
@@ -40,6 +43,7 @@ struct CameraSettings: Equatable {
     var kelvin: UInt8 = 0            // in 100 K
     var ev: UInt8 = 16
     var aeLock = false
+    var color: UInt8 = 0
     var resolution: UInt8 = 0
     var fps: UInt8 = 0
     var formatRest: [UInt8] = []     // field of view etc.; sent back unchanged
@@ -64,6 +68,7 @@ struct Preset: Codable, Identifiable, Equatable {
     var resolution: UInt8
     var fps: UInt8
     var lut: String
+    var color: UInt8?                // missing in presets saved by older versions
 }
 
 private final class ControlBox {
@@ -274,6 +279,7 @@ final class CameraControl: ObservableObject {
         if let r = await get(0x2D, 2) { s.wb = r[0]; s.kelvin = r[1] }
         if let r = await get(0x2F, 1) { s.ev = r[0] }
         if let r = await get(0x69, 1) { s.aeLock = r[0] != 0 }
+        if let r = await get(0x43, 1) { s.color = r[0] }
         guard online else { return }
         if s != settings { settings = s }
         if !known { known = s.resolution != 0 }
@@ -351,6 +357,8 @@ final class CameraControl: ObservableObject {
 
     func setEV(_ code: UInt8) { perform { [self] in await set("EV", 0x2E, [code]) } }
 
+    func setColor(_ code: UInt8) { perform { [self] in await set("Culoare", 0x42, [code]) } }
+
     func setLock(_ on: Bool) { perform { [self] in await set("Blocare AE", 0x68, [on ? 1 : 0]) } }
 
     private func sendFormat(_ resolution: UInt8, _ fps: UInt8) async {
@@ -411,7 +419,7 @@ final class CameraControl: ObservableObject {
         guard known else { notice = "Conectează camera, ca să salvez setările ei"; return }
         let s = settings
         let p = Preset(name: name, manual: s.manual, iso: s.iso, shutter: s.shutter, auto180: auto180, wb: s.wb,
-                       kelvin: s.kelvin, ev: s.ev, resolution: s.resolution, fps: s.fps, lut: lut)
+                       kelvin: s.kelvin, ev: s.ev, resolution: s.resolution, fps: s.fps, lut: lut, color: s.color)
         if let i = presets.firstIndex(where: { $0.name == name }) { presets[i] = p } else { presets.append(p) }
         notice = "Salvat: \(name)"
     }
@@ -424,6 +432,7 @@ final class CameraControl: ObservableObject {
             if recording { notice = "Oprește REC înainte de preset"; return }
             if settings.resolution != p.resolution || settings.fps != p.fps { await sendFormat(p.resolution, p.fps) }
             await set("WB", 0x2C, [p.wb, p.kelvin])
+            if let c = p.color, c != settings.color { await set("Culoare", 0x42, [c]) }
             if p.manual {
                 if await manualMode() {
                     if p.iso != 0 { await set("ISO", 0x2A, [p.iso]) }
@@ -510,10 +519,12 @@ extension CameraControl {
         setISO(5)
         setWhiteBalance(6, kelvin: 56)
         setFormat(0x10, 2)
+        setColor(23)
         await wait(3)
         savePreset("KAN interior", lut: "")
         setISO(3)
         setWhiteBalance(0)
+        setColor(0)
         await wait(2)
         if let p = presets.first { apply(p) }
         await wait(3)
@@ -525,7 +536,7 @@ extension CameraControl {
         runMove(seconds: 3, smooth: true, record: true)
         while moving { await wait(0.2) }
         proxy(false)
-        print("SELFTEST iso=\(settings.iso) shutter=\(settings.shutter) wb=\(settings.wb)/\(settings.kelvin) fmt=\(settings.formatLabel) rec=\(recording) A=\(String(describing: pointA)) B=\(String(describing: pointB)) notice=\(notice)")
+        print("SELFTEST iso=\(settings.iso) shutter=\(settings.shutter) wb=\(settings.wb)/\(settings.kelvin) fmt=\(settings.formatLabel) color=\(settings.color) rec=\(recording) A=\(String(describing: pointA)) B=\(String(describing: pointB)) notice=\(notice)")
     }
 }
 #endif

@@ -49,5 +49,5 @@ xcrun simctl terminate "$ID" local.osmolive.app || true
 wait $ST || true
 grep SELFTEST selftest.log || { echo "self test did not finish"; tail -30 selftest.log; }
 echo "== commands received"; cat handle.log
-grep -q "SELFTEST iso=5 shutter=50 wb=6/56 fmt=4K 25 rec=false" selftest.log
+grep -q "SELFTEST iso=5 shutter=50 wb=6/56 fmt=4K 25 color=23 rec=false" selftest.log
 grep -q "cmd 02 01 -> 00" handle.log && grep -q "cmd 02 00 -> 00" handle.log

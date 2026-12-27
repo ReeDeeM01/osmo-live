@@ -288,6 +288,14 @@ struct ContentView: View {
 
     private var formatPanel: some View {
         VStack(spacing: 7) {
+            HStack {
+                Text("Culoare").font(.caption.bold()).frame(width: 52, alignment: .leading)
+                row {
+                    ForEach(Codes.colors, id: \.code) { c in
+                        Chip(text: c.label, on: camera.settings.color == c.code) { camera.setColor(c.code) }
+                    }
+                }
+            }
             ForEach(Codes.resolutions, id: \.code) { r in
                 HStack {
                     Text(r.label).font(.subheadline.bold()).frame(width: 52, alignment: .leading)
