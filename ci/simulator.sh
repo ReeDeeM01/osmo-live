@@ -33,7 +33,9 @@ shot() {
   xcrun simctl io "$ID" screenshot "shots/$name.png"
 }
 NET="-host 127.0.0.1 -port 29000 -ctlhost 127.0.0.1 -ctlport"
-xcrun simctl privacy "$ID" grant photos-add local.osmolive.app || true
+# Without Photos access the app keeps the proxy in Documents, where it can be checked.
+xcrun simctl privacy "$ID" revoke photos-add local.osmolive.app || true
+xcrun simctl privacy "$ID" revoke photos local.osmolive.app || true
 shot 1_main 12 $NET 25678
 shot 2_wide 7 $NET 25678 -vertical NO -zone Fără -histogram YES
 shot 3_osmo_vertical 7 $NET 25679 -zone TikTok -panel shutter
@@ -43,11 +45,14 @@ shot 6_gimbal 7 $NET 25678 -panel gimbal
 shot 7_nowifi 4 -host 10.99.99.3 -ctlhost 10.99.99.2
 echo "== self test"
 xcrun simctl launch --terminate-running-process --console-pty "$ID" local.osmolive.app $NET 25678 -selftest YES > selftest.log 2>&1 & ST=$!
-sleep 24
+sleep 38
 xcrun simctl io "$ID" screenshot shots/8_selftest.png
 xcrun simctl terminate "$ID" local.osmolive.app || true
 wait $ST || true
-grep SELFTEST selftest.log || { echo "self test did not finish"; tail -30 selftest.log; }
-echo "== commands received"; cat handle.log
+grep -E "SELFTEST|SELFVIDEO" selftest.log || { echo "self test did not finish"; tail -30 selftest.log; }
+DOCS=$(xcrun simctl get_app_container "$ID" local.osmolive.app data)/Documents
+ls -l "$DOCS" | tee -a selftest.log
+for f in "$DOCS"/proxy_*.mp4; do [ -f "$f" ] && cp "$f" shots/proxy.mp4; done
+echo "== commands received"; grep -vE "^cmd (11|19|1f|2b|29|2d|2f|69|43) " handle.log
 grep -q "SELFTEST iso=5 shutter=50 wb=6/56 fmt=4K 25 color=23 rec=false" selftest.log
 grep -q "cmd 02 01 -> 00" handle.log && grep -q "cmd 02 00 -> 00" handle.log

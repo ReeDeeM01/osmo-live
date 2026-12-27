@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -82,6 +83,9 @@ struct ContentView: View {
         .task {
             if UserDefaults.standard.bool(forKey: "selftest") {
                 await camera.selfTest { stream.setProxy($0, turns: turns) }
+                let d0 = stream.decoded, s0 = stream.drawn
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                print("SELFVIDEO decoded=\((stream.decoded - d0) / 6)fps drawn=\((stream.drawn - s0) / 6)fps errors=\(stream.errors) proxy=\(stream.proxyResult)")
             }
         }
         #endif

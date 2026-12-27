@@ -192,6 +192,30 @@ private final class FrameSink {
     }
 }
 
+/// Hands over only the newest picture, so a busy screen skips frames instead of
+/// building up delay.
+private final class LatestPicture {
+    private let lock = NSLock()
+    private var picture: CVPixelBuffer?
+
+    /// True when the main thread has to be woken up.
+    func put(_ p: CVPixelBuffer) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let wake = picture == nil
+        picture = p
+        return wake
+    }
+
+    func take() -> CVPixelBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        let p = picture
+        picture = nil
+        return p
+    }
+}
+
 /// Changes 6 times a second; separate so it does not redraw the whole screen.
 final class HistogramData: ObservableObject {
     @Published var bins: [Float] = []
@@ -204,6 +228,9 @@ final class LiveStream: ObservableObject {
     @Published private(set) var errors = 0
     @Published private(set) var proxyOn = false
     @Published var notice = ""
+    private(set) var proxyResult = ""
+    private(set) var drawn = 0          // pictures shown since the start
+    var decoded: Int { sink?.counters.shown ?? 0 }
 
     let renderer = VideoRenderer()
     let histogram = HistogramData()
@@ -222,22 +249,29 @@ final class LiveStream: ObservableObject {
         running = true
         session += 1
         let id = session
+        let latest = LatestPicture()
+        drawn = 0
         let sink = FrameSink(onStatus: { [weak self] state, detail in
             DispatchQueue.main.async {
                 guard let self, self.session == id, self.running else { return }
                 self.update(state, detail)
             }
         }, onPicture: { [weak self] picture in
+            guard latest.put(picture) else { return }
             DispatchQueue.main.async {
-                guard let self, self.running else { return }
-                self.renderer.show(picture)
+                guard let newest = latest.take(), let self, self.running else { return }
+                self.renderer.show(newest)
+                self.drawn += 1
             }
         }, onHistogram: { [weak self] bins in
             DispatchQueue.main.async { self?.histogram.bins = bins }
         }, onProxy: { [weak self] on, text in
             DispatchQueue.main.async {
                 self?.proxyOn = on
-                if !text.isEmpty { self?.notice = text }
+                if !text.isEmpty {
+                    self?.notice = text
+                    self?.proxyResult = text
+                }
             }
         })
         sink.setHistogram(wantHistogram)

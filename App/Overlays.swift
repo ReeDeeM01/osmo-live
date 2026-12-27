@@ -40,7 +40,7 @@ struct SafeZoneView: View {
                 }
                 .fill(.black.opacity(0.35), style: FillStyle(eoFill: true))
                 Path { $0.addRect(r) }.stroke(.yellow, style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
-                Text(zone.rawValue).font(.caption2.bold()).foregroundColor(.yellow)
+                Text(zone.rawValue).font(.caption2.bold()).foregroundColor(.yellow).shadow(color: .black, radius: 1.5)
                     .position(x: r.minX + 26, y: r.minY + 10)
             }
         }
